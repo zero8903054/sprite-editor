@@ -17,3 +17,9 @@
 .export-folder-links .text-button{margin-top:0;font-size:.8125rem}
 #export-folder-message:empty{display:none}
 #export-bundle-note{margin:8px 0 0}
+.source-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding-bottom:10px;margin-bottom:8px;border-bottom:1px solid #354655}
+.source-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:1 1 auto}
+.source-actions .button{font-size:.875rem;padding:8px 12px}
+.source-filter-wrap select{min-height:38px;padding:7px 28px 7px 10px;font-size:.875rem}
+.source-folder-status{margin:0 0 10px;font-size:.875rem}
+.frame-button canvas{object-fit:contain}

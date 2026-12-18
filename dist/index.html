@@ -7,13 +7,15 @@
   <meta name="description" content="逐一檢查與修正像素動畫。支援框選複製貼上、複製刪除影格、畫筆、橡皮擦、吸色、復原及PNG與GIF匯出。">
   <title>像素動畫檢查室</title>
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./editor.css?v=6">
+  <link rel="stylesheet" href="./editor.css?v=7">
   <script src="./pixel-core.js?v=2" defer></script>
   <script src="./gif-export.js?v=2" defer></script>
   <script src="./file-export.js?v=4" defer></script>
-  <script src="./folder-export.js?v=6" defer></script>
-  <script src="./folder-export-ui.js?v=6" defer></script>
-  <script src="./app.js?v=6" defer></script>
+  <script src="./folder-export.js?v=7" defer></script>
+  <script src="./folder-export-ui.js?v=7" defer></script>
+  <script src="./folder-source.js?v=7" defer></script>
+  <script src="./folder-source-ui.js?v=7" defer></script>
+  <script src="./app.js?v=7" defer></script>
 </head>
 <body>
   <main class="app">
@@ -25,13 +27,37 @@
     <div id="loading" class="notice" role="status">正在載入角色與動畫…</div>
     <div id="app-content" hidden>
       <section class="navigation panel" aria-label="切換角色與方向">
+        <div class="source-bar">
+          <div class="segmented" role="group" aria-label="素材來源">
+            <button id="mode-builtin" type="button" aria-pressed="true">內建角色庫</button>
+            <button id="mode-folder" type="button" aria-pressed="false">本機資料夾</button>
+          </div>
+          <div class="source-actions">
+            <button id="source-open-folder" class="button" type="button">開啟本機資料夾</button>
+            <button id="source-open-files" class="button" type="button">選取多檔</button>
+            <button id="source-reopen-folder" class="button" type="button" hidden>載入上次資料夾</button>
+            <button id="source-refresh-folder" class="button" type="button" hidden>重新掃描</button>
+            <button id="source-sync-export" class="button" type="button" hidden>設為匯出資料夾</button>
+            <div id="source-filter-wrap" class="select-wrap source-filter-wrap" hidden>
+              <label class="sr-only" for="source-filter">篩選檔案類型</label>
+              <select id="source-filter" aria-label="篩選檔案類型">
+                <option value="all">全部（PNG＋GIF）</option>
+                <option value="png">僅 PNG</option>
+                <option value="gif">僅 GIF</option>
+              </select>
+            </div>
+            <input id="source-folder-input" type="file" webkitdirectory directory multiple hidden aria-hidden="true">
+            <input id="source-files-input" type="file" accept="image/png,image/gif,.png,.gif" multiple hidden aria-hidden="true">
+          </div>
+        </div>
+        <p id="source-folder-status" class="subtle source-folder-status" role="status" aria-live="polite"></p>
         <div class="nav-main">
           <button id="previous" class="button">上一張</button>
-          <div class="select-wrap character-field"><label class="sr-only" for="character">選擇角色</label><select id="character"></select></div>
+          <div class="select-wrap character-field"><label class="sr-only" for="character">選擇角色或檔案</label><select id="character"></select></div>
           <button id="next" class="button">下一張</button>
           <span id="sequence" class="sequence"></span>
         </div>
-        <div class="nav-sub">
+        <div id="nav-sub" class="nav-sub">
           <div id="directions" class="segmented" role="group" aria-label="方向">
             <button data-direction="front" aria-pressed="true">正面</button><button data-direction="left" aria-pressed="false">左向</button><button data-direction="right" aria-pressed="false">右向</button><button data-direction="back" aria-pressed="false">背面</button>
           </div>

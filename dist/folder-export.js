@@ -199,6 +199,19 @@
       return getState();
     }
 
+    async function useDirectoryHandle(handle) {
+      if (!handle || handle.kind !== 'directory') {
+        throw makeError('NO_FOLDER', '無效的資料夾控制代碼。');
+      }
+      permission = await ensureHandlePermission(handle);
+      rootHandle = handle;
+      currentHandle = handle;
+      segments = [handle.name];
+      await persistCurrent();
+      emit();
+      return getState();
+    }
+
     async function clearSavedFolder() {
       rootHandle = null;
       currentHandle = null;
@@ -250,6 +263,7 @@
       isSupported: isSupported,
       restoreSavedFolder: restoreSavedFolder,
       chooseFolder: chooseFolder,
+      useDirectoryHandle: useDirectoryHandle,
       createSubfolder: createSubfolder,
       resetToRoot: resetToRoot,
       clearSavedFolder: clearSavedFolder,

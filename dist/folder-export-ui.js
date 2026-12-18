@@ -58,14 +58,17 @@
       if (origCheckbox) origCheckbox.checked = state.useOriginalFilename;
 
       if (bundleBtn) {
-        var side = record && record.canonical === 'left';
+        var isLocal = Boolean(record && record.isLocal);
+        var side = !isLocal && record && record.canonical === 'left';
         bundleBtn.disabled = !record || busy;
-        bundleBtn.textContent = side
-          ? '匯出左＋右整組（4 檔 PNG＋GIF）'
-          : '匯出目前方向（PNG＋GIF）';
+        bundleBtn.textContent = isLocal
+          ? '匯出目前檔案（PNG＋GIF）'
+          : side
+            ? '匯出左＋右整組（4 檔 PNG＋GIF）'
+            : '匯出目前方向（PNG＋GIF）';
       }
       if (bundleNote && record) {
-        var isSide = record.canonical === 'left';
+        var isSide = !record.isLocal && record.canonical === 'left';
         bundleNote.textContent = state.hasFolder
           ? '將直接寫入「' + state.pathLabel + '」' + (isSide ? '（同步輸出左向與右向鏡射共 4 檔）' : '（輸出 PNG 與 GIF 共 2 檔）')
           : '未選擇資料夾時會於下方產生預覽並透過瀏覽器下載。';
