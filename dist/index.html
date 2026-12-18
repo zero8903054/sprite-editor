@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101722">
+  <meta name="description" content="逐一檢查與修正像素動畫。支援框選複製貼上、複製刪除影格、畫筆、橡皮擦、吸色、復原及PNG與GIF匯出。">
+  <title>像素動畫檢查室</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./editor.css?v=4">
+  <script src="./pixel-core.js?v=2" defer></script>
+  <script src="./gif-export.js?v=2" defer></script>
+  <script src="./file-export.js?v=4" defer></script>
+  <script src="./app.js?v=4" defer></script>
+</head>
+<body>
+  <main class="app">
+    <header class="app-header">
+      <div class="brand"><span class="pixel-mark" aria-hidden="true"></span><div><h1>像素動畫檢查室</h1><p>逐格檢查，直接修好每個像素。</p></div></div>
+      <div class="batch-info"><strong>42 個角色</strong><span>168 組步行動畫 · 最新修正版</span></div>
+    </header>
+
+    <div id="loading" class="notice" role="status">正在載入角色與動畫…</div>
+    <div id="app-content" hidden>
+      <section class="navigation panel" aria-label="切換角色與方向">
+        <div class="nav-main">
+          <button id="previous" class="button">上一張</button>
+          <div class="select-wrap character-field"><label class="sr-only" for="character">選擇角色</label><select id="character"></select></div>
+          <button id="next" class="button">下一張</button>
+          <span id="sequence" class="sequence"></span>
+        </div>
+        <div class="nav-sub">
+          <div id="directions" class="segmented" role="group" aria-label="方向">
+            <button data-direction="front" aria-pressed="true">正面</button><button data-direction="left" aria-pressed="false">左向</button><button data-direction="right" aria-pressed="false">右向</button><button data-direction="back" aria-pressed="false">背面</button>
+          </div>
+          <label class="toggle"><input id="compare" type="checkbox"><span>四方向一起看</span></label>
+        </div>
+      </section>
+
+      <div class="workspace">
+        <section class="player panel" aria-label="動畫播放器">
+          <div class="player-title"><h2 id="character-title"></h2><span id="play-state" class="badge">播放中</span></div>
+          <div class="editor-heading"><button id="edit-toggle" class="button" aria-pressed="false">開始修正</button><span id="edit-status" role="status">原始修正版</span></div>
+          <div id="edit-tools" class="edit-tools">
+            <div class="tool-row-heading"><span>點選工具切換</span><strong id="current-tool" role="status" aria-live="polite">目前：檢視模式</strong></div>
+            <div class="editor-tools-row" role="group" aria-label="像素修正工具">
+              <button type="button" class="button tool" data-tool="brush" aria-label="畫筆" aria-pressed="false" title="點選切換畫筆（B）"><span class="tool-name">畫筆 <kbd>B</kbd></span><span class="tool-state">點選使用</span></button>
+              <button type="button" class="button tool" data-tool="eraser" aria-label="橡皮擦" aria-pressed="false" title="點選切換橡皮擦（E）"><span class="tool-name">橡皮擦 <kbd>E</kbd></span><span class="tool-state">點選使用</span></button>
+              <button type="button" class="button tool" data-tool="picker" aria-label="吸顏色" aria-pressed="false" title="點選切換吸顏色（I）"><span class="tool-name">吸顏色 <kbd>I</kbd></span><span class="tool-state">點選使用</span></button>
+              <button type="button" class="button tool" data-tool="selection" aria-label="選取" aria-pressed="false" title="拖曳框選像素（V）"><span class="tool-name">選取 <kbd>V</kbd></span><span class="tool-state">點選使用</span></button>
+              <div id="brush-options" class="brush-field" hidden><label for="brush-size">筆寬</label><div class="select-wrap"><select id="brush-size" aria-label="筆寬"><option value="1">1 px</option><option value="3">3 px</option><option value="5">5 px</option></select></div></div>
+            </div>
+            <div id="paint-options" hidden><div class="color-row"><label for="brush-color">顏色</label><input id="brush-color" type="color" value="#000000" aria-label="畫筆顏色"><input id="color-hex" type="text" value="#000000" maxlength="7" spellcheck="false" aria-label="十六進位顏色" autocomplete="off"><span id="pixel-position">在畫面上點選或拖曳</span></div>
+            <div id="palette" class="palette" role="group" aria-label="此影格常用顏色"></div></div>
+            <div class="selection-actions" role="group" aria-label="選區複製與貼上"><button id="copy-selection" class="button" type="button" disabled>複製選取</button><button id="paste-selection" class="button" type="button" aria-pressed="false" disabled>貼上</button><button id="clear-selection" class="button" type="button" disabled>取消選取</button></div>
+            <p id="selection-status" class="selection-status" role="status" aria-live="polite">複製包含透明像素，貼上會一併覆蓋。</p>
+            <p id="edit-hint" class="edit-hint">直接點選上方工具，就能開始修正。</p>
+          </div>
+          <div id="stage" class="stage" data-background="checker" aria-label="動畫預覽"></div>
+          <div class="transport">
+            <button id="play" class="button primary" aria-label="暫停動畫">暫停</button>
+            <button id="frame-previous" class="button" aria-label="前一格並暫停">前一格</button>
+            <button id="frame-next" class="button" aria-label="後一格並暫停">後一格</button>
+            <span id="frame-counter" class="frame-counter">第 1 / 8 格</span>
+          </div>
+          <div id="timeline" class="timeline" role="group" aria-label="選擇影格"></div>
+          <div id="frame-actions" class="frame-actions" hidden><button id="duplicate-frame" class="button">複製影格</button><button id="delete-frame" class="button danger">刪除影格</button><span class="action-divider"></span><button id="undo" class="button">復原</button><button id="redo" class="button">重做</button></div>
+          <p id="frame-help" class="subtle frame-help" hidden>複製會插在目前格後面；刪除後至少保留 1 格。可用復原還原。</p>
+          <div id="editor-message" class="editor-message" role="status" aria-live="polite"></div>
+          <div class="file-row"><span id="filename"></span><div><a id="png-link" target="_blank" rel="noopener">原檔 PNG</a><a id="gif-link" target="_blank" rel="noopener">原檔 GIF</a></div></div>
+          <p class="keyboard">鍵盤：<kbd>空白鍵</kbd> 播放／暫停　<kbd>←</kbd><kbd>→</kbd> 切換　<kbd>,</kbd><kbd>.</kbd> 逐格<br>修正：<kbd>B</kbd> 畫筆　<kbd>E</kbd> 橡皮擦　<kbd>I</kbd> 吸色　<kbd>V</kbd> 選取　<kbd>Esc</kbd> 取消選取　<kbd>Ctrl / ⌘ Z</kbd> 復原</p>
+        </section>
+
+        <aside class="inspector">
+          <section class="panel settings" aria-labelledby="settings-title">
+            <h2 id="settings-title">觀看設定</h2>
+            <div class="settings-grid">
+              <label>點陣放大<div class="select-wrap"><select id="zoom" aria-label="點陣放大"><option value="2">2 倍</option><option value="4">4 倍</option><option value="6" selected>6 倍</option><option value="8">8 倍</option><option value="12">12 倍</option></select></div></label>
+              <label>播放速度<div class="select-wrap"><select id="speed" aria-label="播放速度"><option value="0.25">0.25 倍</option><option value="0.5">0.5 倍</option><option value="1" selected>1 倍</option><option value="2">2 倍</option></select></div></label>
+            </div>
+            <fieldset class="backgrounds"><legend>預覽背景</legend><label><input type="radio" name="background" value="checker" checked>棋盤</label><label><input type="radio" name="background" value="light">淺灰</label><label><input type="radio" name="background" value="dark">深灰</label></fieldset>
+            <label class="toggle"><input id="grid" type="checkbox"><span>顯示像素格線</span></label>
+            <p class="subtle" id="animation-info">原尺寸 48 × 48 px · 8 格循環<br>1 倍速度：每格 0.1 秒</p>
+          </section>
+
+          <section class="panel export-panel" aria-labelledby="export-title">
+            <h2 id="export-title">儲存修正版</h2>
+            <p id="draft-status" class="subtle" role="status">修正會自動保存在這個瀏覽器。</p>
+            <div class="export-buttons"><button id="export-png" class="button">匯出 PNG 精靈圖</button><button id="export-gif" class="button">匯出 GIF 動圖</button></div>
+            <p id="export-status" class="export-status" role="status" aria-live="polite">按匯出後，檔案與預覽會顯示在這裡。</p>
+            <div id="export-results" class="export-results" aria-label="已產生的匯出檔案"></div>
+            <p class="subtle">匯出目前角色與方向，保留 48×48 像素及透明背景。GIF 每格 0.1 秒，無限循環。</p>
+            <p class="subtle download-location">若在 ChatGPT 的雲端瀏覽器操作，下載可能留在該瀏覽器內。可回到對話說「把匯出檔給我」，取得可下載的附件。</p>
+            <div class="drive-save-section">
+              <h3>覆蓋 Google Drive 原檔</h3>
+              <p id="drive-target" class="subtle"></p>
+              <button id="prepare-drive" class="button primary" type="button">準備覆蓋 Drive 原檔</button>
+              <p id="drive-status" class="subtle" role="status" aria-live="polite">網頁目前不能直接寫回 Drive。按下後會準備 PNG、GIF 與原檔資料，尚未覆蓋。</p>
+              <div id="drive-package" class="drive-package" hidden>
+                <a id="drive-package-download" class="button" download>下載待覆蓋套件</a>
+                <p class="subtle">準備好後，回到這段對話說「寫回 Drive」。ChatGPT 會讀取這份資料並覆蓋原檔。</p>
+              </div>
+            </div>
+            <button id="restore-source" class="text-button">還原這組原圖</button>
+            <p class="subtle save-location">草稿及待覆蓋套件保存在目前瀏覽器。只有 Drive 寫回完成後，雲端原檔才會更新。</p>
+          </section>
+
+          <section class="panel review" aria-labelledby="review-title">
+            <div class="section-heading"><h2 id="review-title">檢查紀錄</h2><span id="review-progress"></span></div>
+            <p id="review-target" class="review-target"></p>
+            <div class="review-status" role="group" aria-label="目前動畫檢查結果"><button id="mark-pass" class="button" aria-pressed="false">通過</button><button id="mark-issue" class="button" aria-pressed="false">有問題</button><button id="mark-clear" class="text-button">清除</button></div>
+            <label for="note" class="note-label">問題備註</label><textarea id="note" rows="3" placeholder="例如：第 3 格左眼變大、腳底跳動…"></textarea>
+            <button id="add-frame" class="text-button insert-frame">插入目前格數</button>
+            <div class="review-footer"><button id="next-unreviewed" class="button">下一個未檢查</button><button id="copy-issues" class="button">複製問題清單</button></div>
+            <p id="storage-note" class="subtle">紀錄保存在這個瀏覽器。複製問題清單貼回對話，就能指定要修正的地方。</p>
+            <div id="message" class="message" role="status" aria-live="polite"></div>
+            <details id="copy-fallback" hidden><summary>問題清單文字</summary><textarea id="issues-text" rows="8" readonly aria-label="問題清單，請選取複製"></textarea></details>
+          </section>
+          <a class="folder-link" id="folder-link" target="_blank" rel="noopener">在 Google Drive 開啟動圖資料夾</a>
+        </aside>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "purpose": "Reference only; not an active deployment configuration for this portable copy.",
+  "live_url": "https://sprite-review-kaga-r48.jovialsorbet2.chatgpt.site",
+  "source_commit": "ffb4a072f2e7c733124981e7c9f5f3fdde371a9f",
+  "original_hosting": {
+    "project_id": "appgprj_6b2464f0312c8191bc17413ece1f44de",
+    "static": {
+      "directory": "dist"
+    }
+  }
+}
