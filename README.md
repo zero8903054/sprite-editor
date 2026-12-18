@@ -32,21 +32,32 @@ Mac 也可雙擊 `start.command`。若沒有 Python 3，請讓 Antigravity 使�
 
 後續盡量固定使用同一個主機名稱與埠號，讓瀏覽器能讀取原來的本機草稿。若 4173 已被占用，啟動程式會明確提示，不會自動換埠號造成草稿看似消失。
 
-## 已完成
+## 已完成（v5）
 
-- 42 個角色、168 組正面／左向／右向／背面動畫。
+- 42 個角色、168 組正面／左向／右向／背面動畫（原始 168 張 PNG 零變動）。
 - 播放、暫停、逐格、倍率、格線、四方向檢視與檢查備註。
 - 可點擊切換的畫筆、橡皮擦、吸色、矩形選取。
 - 複製／刪除影格，復原／重做，跨影格與角色複製貼上。
 - 左右同步鏡射，原生 48×48 像素資料，1–64 格。
-- 瀏覽器草稿、PNG 精靈圖／GIF 動圖匯出、頁內預覽及下載連結。
-- 準備 Google Drive 原檔覆蓋資料包；它目前只準備資料，尚未直接寫入 Drive。
+- 瀏覽器草稿（IndexedDB v2）、PNG 精靈圖／GIF 動圖匯出、頁內預覽及下載連結。
+- **純前端 Google Drive 一鍵原檔覆蓋（Google Identity Services OAuth + Drive REST API v3）**：保留原檔 ID、名稱與「動圖」資料夾，左右向同步更新 4 個鏡射原檔，含前置版本衝突檢查、逐檔 MD5 驗證、部分成功明細、逾時核查與遠端基準快取。
+- **GitHub Pages 自動部署**：Push 至 `main` 即自動發佈 `dist/`。
 
-## 接手的首要目標
+## 首次啟用 Google Drive 一鍵覆蓋（約 3 分鐘）
 
-讓使用者按一次「儲存並覆蓋」，就能把目前修正版 PNG、GIF 更新至 Google Drive「動圖」裡的既有檔案，保留原檔 ID、名稱與資料夾。左右方向要一起更新，並持續維持鏡射。
+1. 前往 [Google Cloud Console](https://console.cloud.google.com/) 建立或選取專案，在「API 和服務 → 程式庫」啟用 **Google Drive API**。
+2. 至「Google Auth Platform / OAuth 同意畫面」設定為外部（External），在「測試使用者」加入你擁有「動圖」資料夾權限的 Google 帳號。
+3. 至「憑證 → 建立憑證 → OAuth 用戶端 ID」，應用程式類型選 **網頁應用程式（Web application）**。
+4. 在「已授權的 JavaScript 來源（Authorized JavaScript origins）」加入你的網站來源網址：
+   - GitHub Pages：`https://zero8903054.github.io`
+   - 本機測試（選填）：`http://127.0.0.1:4173`
+5. 複製建立好的用戶端 ID（結尾為 `.apps.googleusercontent.com`），貼進網頁右側「Google Drive 連線設定」並按「儲存設定」，即可點「登入 Google Drive」開始一鍵覆蓋原檔（也可將該公開用戶端 ID 寫入 `dist/config/drive-config.json` 的 `googleClientId` 欄位，跨裝置免重填）。
 
-具體的資料流程、必要授權、部分失敗處理與驗收項目都在 `HANDOFF.md`。
+## 測試指令
+
+```sh
+node --test tests/*.test.mjs
+```
 
 ## 這份交接包的範圍
 
