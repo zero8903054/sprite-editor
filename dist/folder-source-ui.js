@@ -53,8 +53,13 @@
         refreshBtn.disabled = busy;
       }
       if (syncExportBtn) {
-        syncExportBtn.hidden = !(mode === 'folder' && state.hasSavedFolder && folderExport && folderExport.isSupported());
+        var exportState = folderExport ? folderExport.getState() : null;
+        syncExportBtn.hidden = !(folderExport && folderExport.isSupported());
         syncExportBtn.disabled = busy;
+        syncExportBtn.textContent = '設定匯出資料夾';
+        syncExportBtn.title = exportState && exportState.hasFolder
+          ? '目前匯出資料夾：' + exportState.pathLabel + '（點選更換）'
+          : '指定匯出目的資料夾並自動記憶';
       }
       if (filterWrap) filterWrap.hidden = !hasLoadedFolder;
       if (filterSelect) filterSelect.value = state.filter;
@@ -169,16 +174,25 @@
       var syncExportBtn = el('source-sync-export');
       if (syncExportBtn && folderExport) {
         syncExportBtn.addEventListener('click', async function () {
-          var handle = folderSource.getDirectoryHandle();
-          if (!handle) return;
+          if (busy) return;
+          busy = true;
+          render();
           try {
-            var state = await folderExport.useDirectoryHandle(handle);
-            setStatus('已將「' + state.pathLabel + '」同時設為記憶匯出資料夾。', false);
+            var state = await folderExport.chooseFolder();
+            setStatus('已設定並記憶匯出資料夾：「' + state.pathLabel + '」，未更改前免重選。', false);
             if (typeof onExportSynced === 'function') onExportSynced(state);
           } catch (error) {
-            setStatus((error && error.message) || '無法設為匯出資料夾。', true);
+            if (error && error.code === 'PICKER_CANCELLED') {
+              setStatus('已取消變更匯出資料夾。', false);
+            } else {
+              setStatus((error && error.message) || '無法設定匯出資料夾。', true);
+            }
+          } finally {
+            busy = false;
+            render();
           }
         });
+        folderExport.onChange(render);
       }
 
       var filterSelect = el('source-filter');

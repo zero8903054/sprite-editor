@@ -22,7 +22,7 @@
 - `dist/folder-export.js` — File System Access API 選取匯出資料夾、自建子資料夾、IndexedDB 記憶位址與直接寫檔
 - `dist/folder-export-ui.js` — 匯出資料夾選取／新建／切回上層／原檔名開關與整組匯出按鈕控制
 - `dist/folder-source.js` — 本機資料夾掃描（自然排序 PNG／GIF）、類型篩選、記憶讀取資料夾與 PNG／GIF 解碼
-- `dist/folder-source-ui.js` — 內建角色庫／本機資料夾切換列、開啟資料夾／選取多檔、重新掃描與同步設為匯出資料夾
+- `dist/folder-source-ui.js` — 內建角色庫／本機資料夾切換列、開啟資料夾／選取多檔、重新掃描與頂部「設定匯出資料夾」快捷按鈕
 - `dist/app.js` — 角色與資料夾檔案導航、畫布互動、IndexedDB v3 讀寫與各模組整合
 - `dist/config/export-config.json` — 資料夾記憶 key、支援副檔名、影格與像素上限、檔名偏好外置設定
 - `dist/assets/manifest.json` — 42 角色 × 4 方向（168 組）素材清單與 hash
