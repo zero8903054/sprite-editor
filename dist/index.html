@@ -7,11 +7,15 @@
   <meta name="description" content="逐一檢查與修正像素動畫。支援框選複製貼上、複製刪除影格、畫筆、橡皮擦、吸色、復原及PNG與GIF匯出。">
   <title>像素動畫檢查室</title>
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./editor.css?v=4">
+  <link rel="stylesheet" href="./editor.css?v=5">
   <script src="./pixel-core.js?v=2" defer></script>
   <script src="./gif-export.js?v=2" defer></script>
   <script src="./file-export.js?v=4" defer></script>
-  <script src="./app.js?v=4" defer></script>
+  <script src="./drive-client.js?v=5" defer></script>
+  <script src="./drive-auth.js?v=5" defer></script>
+  <script src="./drive-sync.js?v=5" defer></script>
+  <script src="./drive-ui.js?v=5" defer></script>
+  <script src="./app.js?v=5" defer></script>
 </head>
 <body>
   <main class="app">
@@ -90,19 +94,62 @@
             <p id="export-status" class="export-status" role="status" aria-live="polite">按匯出後，檔案與預覽會顯示在這裡。</p>
             <div id="export-results" class="export-results" aria-label="已產生的匯出檔案"></div>
             <p class="subtle">匯出目前角色與方向，保留 48×48 像素及透明背景。GIF 每格 0.1 秒，無限循環。</p>
-            <p class="subtle download-location">若在 ChatGPT 的雲端瀏覽器操作，下載可能留在該瀏覽器內。可回到對話說「把匯出檔給我」，取得可下載的附件。</p>
             <div class="drive-save-section">
               <h3>覆蓋 Google Drive 原檔</h3>
               <p id="drive-target" class="subtle"></p>
-              <button id="prepare-drive" class="button primary" type="button">準備覆蓋 Drive 原檔</button>
-              <p id="drive-status" class="subtle" role="status" aria-live="polite">網頁目前不能直接寫回 Drive。按下後會準備 PNG、GIF 與原檔資料，尚未覆蓋。</p>
-              <div id="drive-package" class="drive-package" hidden>
-                <a id="drive-package-download" class="button" download>下載待覆蓋套件</a>
-                <p class="subtle">準備好後，回到這段對話說「寫回 Drive」。ChatGPT 會讀取這份資料並覆蓋原檔。</p>
+              <div class="drive-auth-row">
+                <p id="drive-account-status" class="subtle" role="status">正在初始化 Google Drive 設定…</p>
+                <div class="drive-auth-actions">
+                  <button id="drive-signin" class="button" type="button">登入 Google Drive</button>
+                  <button id="drive-signout" class="text-button" type="button" hidden>登出</button>
+                </div>
               </div>
+              <div class="drive-primary-actions">
+                <button id="drive-save-now" class="button primary" type="button">儲存並覆蓋 Google Drive 原檔</button>
+                <button id="drive-load-latest" class="button" type="button">從 Drive 檢查最新版</button>
+              </div>
+              <p id="drive-sync-status" class="subtle" role="status" aria-live="polite"></p>
+              <div id="drive-conflict-actions" class="drive-alert" hidden>
+                <p class="subtle save-error">寫入前檢查發現遠端檔案在外部有變更，已暫停寫入。</p>
+                <div class="drive-inline-actions">
+                  <button id="drive-conflict-load" class="button" type="button">載入 Drive 最新版</button>
+                  <button id="drive-force-overwrite" class="button danger" type="button">仍要強制覆蓋原檔</button>
+                </div>
+              </div>
+              <div id="drive-draft-conflict" class="drive-alert" hidden>
+                <p class="subtle save-error">Drive 有不同版本，目前已保留你的本機草稿。</p>
+                <div class="drive-inline-actions">
+                  <button id="drive-keep-draft" class="button" type="button">保留目前草稿</button>
+                  <button id="drive-apply-remote" class="button" type="button">套用 Drive 最新版（可復原）</button>
+                </div>
+              </div>
+              <ul id="drive-file-results" class="drive-file-results" hidden aria-label="Google Drive 逐檔寫入狀態"></ul>
+              <details id="drive-setup" class="drive-setup">
+                <summary>Google Drive 連線設定（OAuth 用戶端 ID）</summary>
+                <div class="drive-setup-body">
+                  <label for="drive-client-id">OAuth 網頁用戶端 ID</label>
+                  <input id="drive-client-id" type="text" placeholder="123456-xxxx.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
+                  <div class="drive-inline-actions">
+                    <button id="drive-save-client-id" class="button" type="button">儲存設定</button>
+                    <button id="drive-copy-origin" class="button" type="button">複製目前網址</button>
+                  </div>
+                  <p class="subtle">目前來源網址：<code id="drive-origin-text"></code></p>
+                  <p id="drive-setup-message" class="subtle" role="status" aria-live="polite">於 Google Cloud Console 建立「網頁應用程式」OAuth 用戶端 ID，並將上方網址加入「已授權的 JavaScript 來源」。此設定只存於本瀏覽器，不含密鑰。</p>
+                </div>
+              </details>
+              <details class="drive-fallback">
+                <summary>離線備援：匯出待覆蓋套件（JSON）</summary>
+                <div class="drive-fallback-body">
+                  <button id="prepare-drive" class="button" type="button">產生離線待覆蓋套件</button>
+                  <p id="drive-status" class="subtle" role="status" aria-live="polite"></p>
+                  <div id="drive-package" class="drive-package" hidden>
+                    <a id="drive-package-download" class="button" download>下載待覆蓋套件</a>
+                  </div>
+                </div>
+              </details>
             </div>
             <button id="restore-source" class="text-button">還原這組原圖</button>
-            <p class="subtle save-location">草稿及待覆蓋套件保存在目前瀏覽器。只有 Drive 寫回完成後，雲端原檔才會更新。</p>
+            <p class="subtle save-location">草稿與已同步基準保存在目前瀏覽器；Google Drive 寫入驗證通過後，雲端原檔即更新。</p>
           </section>
 
           <section class="panel review" aria-labelledby="review-title">

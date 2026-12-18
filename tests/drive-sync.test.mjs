@@ -304,4 +304,12 @@ test('checkRemoteLatest preserves dirty local draft instead of silently overwrit
   assert.equal(check.status, 'draft-conflict');
   assert.equal(check.remoteMd5, remoteMd5);
   assert.deepEqual(check.pngBytes, remoteBytes);
+
+  const unchangedCheck = await DriveSync.checkRemoteLatest(record, manifest, {
+    accessToken: 'tok-ok',
+    client: mockClient,
+    readBaseline: async () => null,
+    isSameAsBaseline: async () => true
+  });
+  assert.equal(unchangedCheck.status, 'up-to-date');
 });

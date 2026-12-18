@@ -8,7 +8,7 @@ let speed=1, zoom=6, showGrid=false, editing=false, tool='brush', brushSize=1, b
 let previousTime=0, elapsed=0, renderToken=0, cards=[], timelineCanvases=[], activeStroke=null;
 let pixelSelection=null, selectionDrag=null, pixelClipboard=null, pastePosition=null;
 let records={}, storageAvailable=true, draftDb=null, draftStorageAvailable=true, writeQueue=Promise.resolve(), pendingWrites=0;
-let exportBusy=false, prepareBusy=false, savedView=null, exportResultsSignature='';
+let exportBusy=false, prepareBusy=false, driveBusy=false, driveAuth=null, driveUi=null, driveConfig={}, savedView=null, exportResultsSignature='';
 const currentCharacter=()=>manifest.characters[characterIndex];
 const currentDirection=()=>DIRS[directionIndex];
 const currentAsset=()=>currentCharacter().directions[currentDirection()];
@@ -28,12 +28,15 @@ function editorTell(message){$('editor-message').textContent=message;}
 function getImage(path){if(!imageCache.has(path))imageCache.set(path,new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>{imageCache.delete(path);reject(new Error('image load failed'));};image.src='./assets/'+path;}));return imageCache.get(path);}
 function openDraftDb(){return new Promise(resolve=>{
   if(!window.indexedDB){draftStorageAvailable=false;resolve(null);return;}
-  let request;try{request=indexedDB.open('sprite-pixel-editor',1);}catch{draftStorageAvailable=false;resolve(null);return;}
-  request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains('documents'))request.result.createObjectStore('documents',{keyPath:'key'});};
+  let request;try{request=indexedDB.open('sprite-pixel-editor',2);}catch{draftStorageAvailable=false;resolve(null);return;}
+  request.onupgradeneeded=()=>{const db=request.result;if(!db.objectStoreNames.contains('documents'))db.createObjectStore('documents',{keyPath:'key'});if(!db.objectStoreNames.contains('remoteBaselines'))db.createObjectStore('remoteBaselines',{keyPath:'key'});};
   request.onsuccess=()=>{const db=request.result;db.onversionchange=()=>{db.close();draftStorageAvailable=false;};resolve(db);};request.onerror=request.onblocked=()=>{draftStorageAvailable=false;resolve(null);};
 });}
-function readDraft(key){return new Promise(resolve=>{if(!draftDb){resolve(null);return;}try{const transaction=draftDb.transaction('documents','readonly'),request=transaction.objectStore('documents').get(key);request.onsuccess=()=>resolve(request.result||null);request.onerror=()=>resolve(null);}catch{resolve(null);}});}
-function writeDraft(value,remove){return new Promise((resolve,reject)=>{if(!draftDb){reject(new Error('draft storage unavailable'));return;}try{const transaction=draftDb.transaction('documents','readwrite'),store=transaction.objectStore('documents');if(remove)store.delete(value.key);else store.put(value);transaction.oncomplete=resolve;transaction.onerror=()=>reject(transaction.error);transaction.onabort=()=>reject(transaction.error||new Error('draft write aborted'));}catch(error){reject(error);}});}
+function readStore(storeName,key){return new Promise(resolve=>{if(!draftDb||!draftDb.objectStoreNames.contains(storeName)){resolve(null);return;}try{const transaction=draftDb.transaction(storeName,'readonly'),request=transaction.objectStore(storeName).get(key);request.onsuccess=()=>resolve(request.result||null);request.onerror=()=>resolve(null);}catch{resolve(null);}});}
+function writeStore(storeName,value,remove){return new Promise((resolve,reject)=>{if(!draftDb||!draftDb.objectStoreNames.contains(storeName)){reject(new Error('draft storage unavailable'));return;}try{const transaction=draftDb.transaction(storeName,'readwrite'),store=transaction.objectStore(storeName);if(remove)store.delete(value.key);else store.put(value);transaction.oncomplete=resolve;transaction.onerror=()=>reject(transaction.error);transaction.onabort=()=>reject(transaction.error||new Error('draft write aborted'));}catch(error){reject(error);}});}
+const readDraft=key=>readStore('documents',key), writeDraft=(value,remove)=>writeStore('documents',value,remove);
+const readBaseline=key=>readStore('remoteBaselines',key), writeBaseline=value=>writeStore('remoteBaselines',value,false).catch(()=>{});
+function imageFromBytes(bytes){return new Promise((resolve,reject)=>{const url=URL.createObjectURL(new Blob([bytes],{type:'image/png'})),img=new Image();img.onload=()=>{URL.revokeObjectURL(url);resolve(img);};img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('png decode failed'));};img.src=url;});}
 function saveDocument(record){
   const version=++record.saveVersion,remove=!record.dirty,snapshot={key:record.storageKey,sourceHash:record.sourceHash,width:W,height:H,frames:record.doc.frames.map(pixels=>pixels.slice().buffer),updatedAt:Date.now()};record.saveState='pending';pendingWrites++;updateEditorState();
   const operation=writeQueue.then(()=>writeDraft(snapshot,remove));writeQueue=operation.catch(()=>{});
@@ -44,9 +47,13 @@ async function ensureDocument(character,direction){
   const key=documentKey(character,direction);if(documents.has(key))return documents.get(key);if(documentPromises.has(key))return documentPromises.get(key);
   const request=(async()=>{
     const canonical=canonicalDirection(direction),asset=character.directions[canonical],sourceHash=asset.source_sha256||`${manifest.revision}:${asset.sheet}`;
-    const originalFrames=framesFromImage(await getImage(asset.sheet)),storageKey=`${manifest.revision}:${key}`,draft=await readDraft(storageKey);let initial=originalFrames;
-    if(draft&&draft.sourceHash===sourceHash&&Array.isArray(draft.frames)&&draft.frames.length>=1&&draft.frames.length<=64&&draft.frames.every(buffer=>buffer instanceof ArrayBuffer&&buffer.byteLength===FRAME_BYTES))initial=draft.frames.map(buffer=>new Uint8ClampedArray(buffer));
-    const doc=new PixelCore.Document(W,H,initial,{baselineFrames:originalFrames}),record={key,character,canonical,doc,originalFrames,sourceHash,storageKey,dirty:doc.changed,saveVersion:0,saveState:doc.changed?'saved':'original',renderCanvases:[],exportFiles:[],exportVersion:0,pendingDrive:null};
+    const storageKey=`${manifest.revision}:${key}`,remoteBaseline=await readBaseline(storageKey);
+    let originalFrames,baselineSource='static',baselineHash=sourceHash;
+    if(remoteBaseline&&remoteBaseline.pngBytes instanceof ArrayBuffer){try{originalFrames=framesFromImage(await imageFromBytes(remoteBaseline.pngBytes));baselineSource='drive';baselineHash=remoteBaseline.pngMd5||sourceHash;}catch{originalFrames=null;}}
+    if(!originalFrames)originalFrames=framesFromImage(await getImage(asset.sheet));
+    const draft=await readDraft(storageKey);let initial=originalFrames;
+    if(draft&&(draft.sourceHash===sourceHash||draft.sourceHash===baselineHash)&&Array.isArray(draft.frames)&&draft.frames.length>=1&&draft.frames.length<=64&&draft.frames.every(buffer=>buffer instanceof ArrayBuffer&&buffer.byteLength===FRAME_BYTES))initial=draft.frames.map(buffer=>new Uint8ClampedArray(buffer));
+    const doc=new PixelCore.Document(W,H,initial,{baselineFrames:originalFrames}),record={key,character,canonical,doc,originalFrames,sourceHash,baselineHash,baselineSource,remoteBaseline,storageKey,dirty:doc.changed,saveVersion:0,saveState:doc.changed?'saved':'original',renderCanvases:[],exportFiles:[],exportVersion:0,pendingDrive:null};
     const prepared=await readDraft(`drive-overwrite-v1:${storageKey}`);
     if(prepared?.sourceHash===sourceHash&&prepared.blob instanceof Blob&&Array.isArray(prepared.frames)&&prepared.frames.length>=1&&prepared.frames.length<=64&&prepared.frames.every(buffer=>buffer instanceof ArrayBuffer&&buffer.byteLength===FRAME_BYTES))record.pendingDrive={...prepared,url:URL.createObjectURL(prepared.blob),persisted:true,stale:!sameFrames(doc.frames,prepared.frames)};
     documents.set(key,record);return record;
@@ -73,12 +80,12 @@ function updateEditorState(){
   const record=activeDocument(),doc=record?.doc,count=doc?.frames.length||manifest?.frame_count||8;
   $('edit-toggle').textContent=editing?'完成修正':'開始修正';$('edit-toggle').setAttribute('aria-pressed',String(editing));$('paint-options').hidden=!editing;$('brush-options').hidden=!editing;$('frame-actions').hidden=!editing;$('frame-help').hidden=!editing;$('compare').disabled=editing;$('stage').classList.toggle('editing',editing);$('stage').dataset.tool=tool;
   document.querySelectorAll('button[data-tool]').forEach(button=>{const selected=editing&&button.dataset.tool===tool;button.setAttribute('aria-pressed',String(selected));button.disabled=!doc;button.querySelector('.tool-state').textContent=selected?'使用中':editing?'點選切換':'點選使用';});$('current-tool').textContent=editing?`目前工具：${TOOL_LABELS[tool]}`:'目前：檢視模式';
-  $('duplicate-frame').disabled=!doc||count>=64;$('delete-frame').disabled=!doc||count<=1;$('undo').disabled=!doc||!doc.undoStack.length;$('redo').disabled=!doc||!doc.redoStack.length;$('restore-source').disabled=!record?.dirty;$('export-png').disabled=!doc||exportBusy||prepareBusy;$('export-gif').disabled=!doc||exportBusy||prepareBusy;$('edit-toggle').disabled=!doc;
-  $('edit-status').textContent=!record?'載入中…':record.dirty?(isSide()?'左右向已修正 · 同步鏡射':'已修正'):'原始修正版';$('edit-status').classList.toggle('modified',!!record?.dirty);
+  $('duplicate-frame').disabled=!doc||count>=64;$('delete-frame').disabled=!doc||count<=1;$('undo').disabled=!doc||!doc.undoStack.length;$('redo').disabled=!doc||!doc.redoStack.length;$('restore-source').disabled=!record?.dirty;$('export-png').disabled=!doc||exportBusy||prepareBusy||driveBusy;$('export-gif').disabled=!doc||exportBusy||prepareBusy||driveBusy;$('edit-toggle').disabled=!doc;
+  $('edit-status').textContent=!record?'載入中…':record.dirty?(isSide()?'左右向已修正 · 同步鏡射':'已修正'):(record.baselineSource==='drive'?'已同步 Google Drive 最新版':'原始修正版');$('edit-status').classList.toggle('modified',!!record?.dirty);
   const toolHint={brush:'在角色上點選或拖曳上色。',eraser:'在角色上點選或拖曳，擦成透明。',picker:'點選角色上的顏色，吸取後會自動切回畫筆。',selection:'拖曳框選像素，再按「複製選取」。複製會包含透明像素。',paste:'點一下畫布，指定貼上區域的左上角；維持原像素大小，超出畫布會裁切，透明像素也會覆蓋。'};$('edit-hint').textContent=editing?toolHint[tool]+(isSide()?' 左右方向會同步鏡射。':''):'直接點選上方工具，就能開始修正。';
   $('animation-info').textContent=`原尺寸 48 × 48 px · ${count} 格循環\n1 倍速度：每格 0.1 秒`;
   const states={pending:'正在儲存草稿…',saved:'草稿已保存在這個瀏覽器。',failed:'自動儲存失敗，請匯出修正版保留修改。',original:'修正會自動保存在這個瀏覽器。'};$('draft-status').textContent=!draftStorageAvailable?'此瀏覽器無法儲存草稿，完成後請匯出修正版。':states[record?.saveState||'original'];$('draft-status').classList.toggle('save-error',record?.saveState==='failed'||!draftStorageAvailable);
-  $('prepare-drive').disabled=!doc||exportBusy||prepareBusy;updateSelectionControls();renderExportResults();updateDrivePanel();
+  $('prepare-drive').disabled=!doc||exportBusy||prepareBusy||driveBusy;updateSelectionControls();renderExportResults();updateDrivePanel();
 }
 function renderTimeline(){const record=activeDocument();timelineCanvases=[];$('timeline').replaceChildren();if(!record)return;for(let i=0;i<record.doc.frames.length;i++){const button=document.createElement('button');button.className='frame-button';button.setAttribute('aria-label',`查看第 ${i+1} 格並暫停`);const canvas=document.createElement('canvas');canvas.setAttribute('aria-hidden','true');paint(canvas,record,i,1,currentDirection()==='right');const number=document.createElement('span');number.textContent=i+1;button.append(canvas,number);button.addEventListener('click',()=>{setPlaying(false);setFrame(i);});$('timeline').append(button);timelineCanvases.push({button,canvas});}draw();}
 async function render(){
@@ -206,7 +213,7 @@ function renderExportResults(){
   for(const file of files){
     const card=document.createElement('article');card.className='export-file';const title=document.createElement('strong');title.textContent=file.filename;
     const meta=document.createElement('p');meta.className='subtle';meta.textContent=`${file.format==='png'?file.width*file.frameCount:file.width} × ${file.height} px · ${file.frameCount} 格 · ${(file.blob.size/1024).toFixed(1)} KB`;
-    const link=document.createElement('a');link.className='button';link.href=file.url;link.download=file.filename;link.dataset.exportFormat=file.format;link.setAttribute('aria-label',`下載 ${file.format.toUpperCase()} 檔案`);link.textContent=`下載 ${file.format.toUpperCase()}`;link.addEventListener('click',()=>exportTell('已送出下載要求。若未收到檔案，請使用下方預覽，或回到對話說「把匯出檔給我」。'));
+    const link=document.createElement('a');link.className='button';link.href=file.url;link.download=file.filename;link.dataset.exportFormat=file.format;link.setAttribute('aria-label',`下載 ${file.format.toUpperCase()} 檔案`);link.textContent=`下載 ${file.format.toUpperCase()}`;link.addEventListener('click',()=>exportTell('已送出瀏覽器下載；也可在下方預覽右鍵另存。'));
     const preview=document.createElement('details');preview.className='export-preview';preview.open=true;const summary=document.createElement('summary');summary.textContent=`${file.format.toUpperCase()} 預覽`;
     const wrap=document.createElement('div');wrap.className='export-image-wrap';const image=document.createElement('img');image.src=file.url;image.alt=`${record.character.name} ${manifest.direction_labels[file.direction]} ${file.format.toUpperCase()} 匯出預覽`;image.className=file.format==='gif'?'gif-preview':'png-preview';image.width=file.format==='png'?file.width*file.frameCount:file.width*4;image.height=file.format==='png'?file.height:file.height*4;wrap.append(image);preview.append(summary,wrap);card.append(title,meta,link,preview);
     if(file.lossy){const warning=document.createElement('p');warning.className='subtle save-error';warning.textContent='GIF 配色超過色數上限，已使用固定色盤；PNG 可保留完整原色。';card.append(warning);}container.append(card);
@@ -215,18 +222,28 @@ function renderExportResults(){
 function makeExport(record,direction,format,originalName=false){const asset=record.character.directions[direction],base=asset.filename.replace(/\.png$/i,'');return SpriteExport.createFile({format,frames:exportFrames(record,direction==='right'),width:W,height:H,durationMs:manifest.frame_duration_ms,filename:base+(originalName?'':'_修正版')+'.'+format});}
 function exportAnimation(format){
   try{finishStroke();const record=activeDocument();if(!record||exportBusy||prepareBusy)return;exportBusy=true;updateEditorState();exportTell(`正在產生 ${format.toUpperCase()}…`);
-    const file=makeExport(record,currentDirection(),format);addExportFile(record,file,currentDirection());renderExportResults();const link=$('export-results').querySelector(`[data-export-format="${format}"]`);link?.click();exportTell(`${format.toUpperCase()} 已產生，下方可下載及預覽。雲端瀏覽器內的檔案也可請 ChatGPT 提供給你。`);
+    const file=makeExport(record,currentDirection(),format);addExportFile(record,file,currentDirection());renderExportResults();const link=$('export-results').querySelector(`[data-export-format="${format}"]`);link?.click();exportTell(`${format.toUpperCase()} 已產生並送出下載，下方保留預覽與重載連結。`);
   }catch(error){exportTell('匯出失敗，請再試一次；修改仍保留在播放器裡。',true);}finally{exportBusy=false;updateEditorState();}
 }
 function updateDrivePanel(){
   const link=$('drive-package-download');link.hidden=true;link.removeAttribute('href');link.removeAttribute('download');
   const record=activeDocument(),side=record?.canonical==='left';$('drive-target').textContent=record?`${record.character.name} · ${side?'左向＋右向（同步鏡射）':manifest.direction_labels[record.canonical]} · ${side?'4':'2'} 個原檔`:'';
   const prepared=record?.pendingDrive;$('drive-package').hidden=!prepared||!!record?.driveError;$('drive-status').classList.toggle('save-error',!!prepared?.stale||prepared?.persisted===false);
+  if(driveUi)driveUi.render(record);
   if(record?.driveError){$('drive-status').textContent=record.driveError;$('drive-status').classList.add('save-error');return;}
-  if(!prepared){$('drive-status').textContent=prepareBusy?'正在準備 PNG、GIF 與原檔資料…':'網頁目前不能直接寫回 Drive。按下後會準備 PNG、GIF 與原檔資料，尚未覆蓋。';return;}
+  if(!prepared){$('drive-status').textContent=prepareBusy?'正在準備 PNG、GIF 與離線待覆蓋套件…':'離線備援：可產生含 PNG、GIF bytes 的待覆蓋 JSON 檔。';return;}
   if(!prepared.stale){link.href=prepared.url;link.download=prepared.filename;link.hidden=false;}
   const savedText=prepared.persisted===true?'套件已保存在這個瀏覽器。':prepared.persisted===false?'套件未能自動保存，請先下載保留。':'正在保存待覆蓋套件…';
-  $('drive-status').textContent=prepared.stale?'準備後又有修改，舊套件已停用。請重新按「準備覆蓋 Drive 原檔」，再回到對話寫回。':`已準備 ${prepared.fileCount} 個檔案，尚未寫回 Google Drive。${savedText}`;
+  $('drive-status').textContent=prepared.stale?'準備後又有修改，舊套件已停用。請重新產生離線套件。':`已產生 ${prepared.fileCount} 個檔案的離線套件（尚未上傳 Drive）。${savedText}`;
+}
+async function applyRemoteBaseline(record,pngBytes,baselineEntry,opts={}){
+  const nextFrames=framesFromImage(await imageFromBytes(pngBytes));
+  const stored=Object.assign({},baselineEntry,{frameCount:nextFrames.length,pngBytes:pngBytes.slice().buffer});
+  await writeBaseline(stored);
+  record.originalFrames=nextFrames;record.baselineSource='drive';record.remoteBaseline=stored;record.baselineHash=stored.pngMd5||record.sourceHash;record.renderCanvases=[];
+  if(opts.keepUndoable){record.doc._baselineFrames=nextFrames.map(f=>new Uint8ClampedArray(f));record.doc.reset(nextFrames);afterChange(record,true);return;}
+  record.doc=new PixelCore.Document(W,H,nextFrames,{baselineFrames:nextFrames});record.dirty=false;saveDocument(record);
+  if(record===activeDocument()){if(!compare)frame=Math.max(0,Math.min(frame,nextFrames.length-1));record.doc.selectedIndex=safeFrame(nextFrames.length);renderTimeline();draw();updatePalette();updateReview();updateEditorState();persistView();}
 }
 async function prepareDriveOverwrite(){
   let record;try{finishStroke();record=activeDocument();if(!record||exportBusy||prepareBusy)return;prepareBusy=true;record.driveError='';updateEditorState();const directions=record.canonical==='left'?['left','right']:[record.canonical],files=[];
@@ -234,7 +251,7 @@ async function prepareDriveOverwrite(){
     const bundle=SpriteExport.createDrivePackage({revision:manifest.revision,characterId:record.character.id,characterName:record.character.name,directions,files});if(record.pendingDrive?.url)URL.revokeObjectURL(record.pendingDrive.url);
     const prepared={key:`drive-overwrite-v1:${record.storageKey}`,sourceHash:record.sourceHash,blob:bundle.blob,filename:bundle.filename,fileCount:files.length,frames:record.doc.frames.map(pixels=>pixels.slice().buffer),createdAt:Date.now()};record.pendingDrive={...prepared,url:URL.createObjectURL(bundle.blob),persisted:null,stale:false};updateEditorState();pendingWrites++;
     try{const operation=writeQueue.then(()=>writeDraft(prepared,false));writeQueue=operation.catch(()=>{});await operation;record.pendingDrive.persisted=true;}catch{record.pendingDrive.persisted=false;}finally{pendingWrites--;}
-    if(record===activeDocument()){exportTell('PNG、GIF 與待覆蓋套件已產生。請回到對話說「寫回 Drive」。');updateEditorState();}
+    if(record===activeDocument()){exportTell('已產生離線 PNG、GIF 與待覆蓋 JSON 套件。');updateEditorState();}
   }catch(error){if(record)record.driveError='準備失敗，尚未寫入 Drive；修改仍保留在播放器裡。';exportTell('準備 Drive 覆蓋檔失敗，請再試一次。',true);}finally{prepareBusy=false;updateEditorState();}
 }
 function navigate(delta){finishStroke();if(compare)characterIndex=(characterIndex+delta+manifest.character_count)%manifest.character_count;else{const index=(characterIndex*4+directionIndex+delta+manifest.animation_count)%manifest.animation_count;characterIndex=Math.floor(index/4);directionIndex=index%4;}frame=0;resetClock();tell('');editorTell('');render();}
@@ -275,6 +292,19 @@ function tick(time){if(!previousTime)previousTime=time;if(playing&&!document.hid
 async function init(){
   try{
     const response=await fetch('./assets/manifest.json',{cache:'no-store'});if(!response.ok)throw new Error('manifest');manifest=await response.json();draftDb=await openDraftDb();
+    try{const cfgRes=await fetch('./config/drive-config.json',{cache:'no-store'});if(cfgRes.ok)driveConfig=await cfgRes.json();}catch{}
+    if(window.DriveAuth&&window.DriveSync&&window.DriveUI){
+      driveAuth=window.DriveAuth.create({config:driveConfig});
+      driveUi=window.DriveUI.mount({
+        auth:driveAuth,sync:window.DriveSync,client:window.DriveClient,
+        getContext:()=>({record:activeDocument(),manifest,clientOptions:{apiBase:driveConfig.driveApiBase,uploadBase:driveConfig.driveUploadBase,timeoutMs:driveConfig.requestTimeoutMs},isSameAsBaseline:async pngBytes=>{const rec=activeDocument();if(!rec)return false;try{const f=framesFromImage(await imageFromBytes(pngBytes));return sameFrames(rec.originalFrames,f.map(a=>a.buffer));}catch{return false;}}}),
+        makeExport,readBaseline,writeBaseline,finishStroke,
+        onBusyChange:next=>{driveBusy=next;updateEditorState();},
+        onExportPreview:(rec,file,dir)=>{addExportFile(rec,file,dir);if(rec===activeDocument())renderExportResults();},
+        onBaselineSaved:async(rec,baseline)=>{await applyRemoteBaseline(rec,new Uint8Array(baseline.pngBytes),baseline,{keepUndoable:false});},
+        onRemoteApplied:async(rec,bytes,baseline,opts)=>{await applyRemoteBaseline(rec,bytes,baseline,opts);}
+      });
+    }
     for(let index=0;index<manifest.characters.length;index++){const option=document.createElement('option');option.value=index;option.textContent=`${String(index+1).padStart(2,'0')}　${manifest.characters[index].name}`;$('character').append(option);}
     if(savedView){const index=manifest.characters.findIndex(character=>character.id===savedView.character);if(index>=0)characterIndex=index;if(DIRS.includes(savedView.direction))directionIndex=DIRS.indexOf(savedView.direction);if(Number.isInteger(savedView.frame)&&savedView.frame>=0)frame=savedView.frame;if([2,4,6,8,12].includes(savedView.zoom))zoom=savedView.zoom;if([.25,.5,1,2].includes(savedView.speed))speed=savedView.speed;}
     $('zoom').value=String(zoom);$('speed').value=String(speed);$('folder-link').href=manifest.drive_folder_url;$('loading').hidden=true;$('app-content').hidden=false;if(!storageAvailable)$('storage-note').textContent='這個瀏覽器無法儲存紀錄。離開前請複製問題清單。';wire();await render();requestAnimationFrame(tick);

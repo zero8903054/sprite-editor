@@ -289,12 +289,15 @@
 
     var pngBytes = await client.downloadFile(driveId, accessToken, opts.clientOptions);
     var downloadedMd5 = client.md5Hex(pngBytes);
-    if (localKnownMd5 && localKnownMd5.toLowerCase() === downloadedMd5) {
+    var matchesPixels = typeof opts.isSameAsBaseline === 'function' ? await opts.isSameAsBaseline(pngBytes) : false;
+    if ((localKnownMd5 && localKnownMd5.toLowerCase() === downloadedMd5) || matchesPixels) {
       return {
         status: 'up-to-date',
         remoteMeta: remoteMeta,
         remoteMd5: downloadedMd5,
-        message: '目前畫面已是 Google Drive 最新版本。'
+        message: record.dirty
+          ? '目前底圖與 Google Drive 最新版本一致（已保留你的未儲存草稿）。'
+          : '目前畫面已是 Google Drive 最新版本。'
       };
     }
 
