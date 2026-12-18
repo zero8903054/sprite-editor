@@ -1,0 +1,9 @@
+{
+  "dbName": "sprite-pixel-editor",
+  "dbVersion": 3,
+  "exportStoreName": "exportTargets",
+  "savedFolderKey": "default-export-folder",
+  "useOriginalFilenameStorageKey": "sprite-editor-export-original-name-v1",
+  "useOriginalFilenameByDefault": true,
+  "maxFolderNameLength": 80
+}

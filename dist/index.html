@@ -7,15 +7,13 @@
   <meta name="description" content="逐一檢查與修正像素動畫。支援框選複製貼上、複製刪除影格、畫筆、橡皮擦、吸色、復原及PNG與GIF匯出。">
   <title>像素動畫檢查室</title>
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./editor.css?v=5">
+  <link rel="stylesheet" href="./editor.css?v=6">
   <script src="./pixel-core.js?v=2" defer></script>
   <script src="./gif-export.js?v=2" defer></script>
   <script src="./file-export.js?v=4" defer></script>
-  <script src="./drive-client.js?v=5" defer></script>
-  <script src="./drive-auth.js?v=5" defer></script>
-  <script src="./drive-sync.js?v=5" defer></script>
-  <script src="./drive-ui.js?v=5" defer></script>
-  <script src="./app.js?v=5" defer></script>
+  <script src="./folder-export.js?v=6" defer></script>
+  <script src="./folder-export-ui.js?v=6" defer></script>
+  <script src="./app.js?v=6" defer></script>
 </head>
 <body>
   <main class="app">
@@ -71,7 +69,7 @@
           <div id="frame-actions" class="frame-actions" hidden><button id="duplicate-frame" class="button">複製影格</button><button id="delete-frame" class="button danger">刪除影格</button><span class="action-divider"></span><button id="undo" class="button">復原</button><button id="redo" class="button">重做</button></div>
           <p id="frame-help" class="subtle frame-help" hidden>複製會插在目前格後面；刪除後至少保留 1 格。可用復原還原。</p>
           <div id="editor-message" class="editor-message" role="status" aria-live="polite"></div>
-          <div class="file-row"><span id="filename"></span><div><a id="png-link" target="_blank" rel="noopener">原檔 PNG</a><a id="gif-link" target="_blank" rel="noopener">原檔 GIF</a></div></div>
+          <div class="file-row"><span id="filename"></span></div>
           <p class="keyboard">鍵盤：<kbd>空白鍵</kbd> 播放／暫停　<kbd>←</kbd><kbd>→</kbd> 切換　<kbd>,</kbd><kbd>.</kbd> 逐格<br>修正：<kbd>B</kbd> 畫筆　<kbd>E</kbd> 橡皮擦　<kbd>I</kbd> 吸色　<kbd>V</kbd> 選取　<kbd>Esc</kbd> 取消選取　<kbd>Ctrl / ⌘ Z</kbd> 復原</p>
         </section>
 
@@ -88,68 +86,35 @@
           </section>
 
           <section class="panel export-panel" aria-labelledby="export-title">
-            <h2 id="export-title">儲存修正版</h2>
+            <h2 id="export-title">匯出與儲存</h2>
             <p id="draft-status" class="subtle" role="status">修正會自動保存在這個瀏覽器。</p>
-            <div class="export-buttons"><button id="export-png" class="button">匯出 PNG 精靈圖</button><button id="export-gif" class="button">匯出 GIF 動圖</button></div>
+            <div class="export-folder-box">
+              <h3>匯出資料夾（自動記憶位址）</h3>
+              <p id="export-folder-path" class="subtle" role="status">正在讀取上次記憶的資料夾…</p>
+              <button id="export-choose-folder" class="button" type="button">選擇匯出資料夾</button>
+              <div class="export-new-folder-row">
+                <label class="sr-only" for="export-new-folder-name">新資料夾名稱</label>
+                <input id="export-new-folder-name" type="text" placeholder="輸入新資料夾名稱…" autocomplete="off" spellcheck="false">
+                <button id="export-create-folder" class="button" type="button">建立並切換</button>
+              </div>
+              <div class="export-folder-links">
+                <button id="export-root-folder" class="text-button" type="button" hidden>回上層資料夾</button>
+                <button id="export-clear-folder" class="text-button" type="button" hidden>清除記憶位址</button>
+              </div>
+              <label class="toggle"><input id="export-original-name" type="checkbox" checked><span>使用原檔名匯出（直接覆蓋同名檔）</span></label>
+              <p id="export-folder-message" class="subtle" role="status" aria-live="polite"></p>
+            </div>
+            <div class="export-buttons">
+              <button id="export-bundle" class="button primary" type="button">匯出目前方向（PNG＋GIF）</button>
+              <button id="export-png" class="button" type="button">只匯出 PNG 精靈圖</button>
+              <button id="export-gif" class="button" type="button">只匯出 GIF 動圖</button>
+            </div>
+            <p id="export-bundle-note" class="subtle"></p>
             <p id="export-status" class="export-status" role="status" aria-live="polite">按匯出後，檔案與預覽會顯示在這裡。</p>
             <div id="export-results" class="export-results" aria-label="已產生的匯出檔案"></div>
-            <p class="subtle">匯出目前角色與方向，保留 48×48 像素及透明背景。GIF 每格 0.1 秒，無限循環。</p>
-            <div class="drive-save-section">
-              <h3>覆蓋 Google Drive 原檔</h3>
-              <p id="drive-target" class="subtle"></p>
-              <div class="drive-auth-row">
-                <p id="drive-account-status" class="subtle" role="status">正在初始化 Google Drive 設定…</p>
-                <div class="drive-auth-actions">
-                  <button id="drive-signin" class="button" type="button">登入 Google Drive</button>
-                  <button id="drive-signout" class="text-button" type="button" hidden>登出</button>
-                </div>
-              </div>
-              <div class="drive-primary-actions">
-                <button id="drive-save-now" class="button primary" type="button">儲存並覆蓋 Google Drive 原檔</button>
-                <button id="drive-load-latest" class="button" type="button">從 Drive 檢查最新版</button>
-              </div>
-              <p id="drive-sync-status" class="subtle" role="status" aria-live="polite"></p>
-              <div id="drive-conflict-actions" class="drive-alert" hidden>
-                <p class="subtle save-error">寫入前檢查發現遠端檔案在外部有變更，已暫停寫入。</p>
-                <div class="drive-inline-actions">
-                  <button id="drive-conflict-load" class="button" type="button">載入 Drive 最新版</button>
-                  <button id="drive-force-overwrite" class="button danger" type="button">仍要強制覆蓋原檔</button>
-                </div>
-              </div>
-              <div id="drive-draft-conflict" class="drive-alert" hidden>
-                <p class="subtle save-error">Drive 有不同版本，目前已保留你的本機草稿。</p>
-                <div class="drive-inline-actions">
-                  <button id="drive-keep-draft" class="button" type="button">保留目前草稿</button>
-                  <button id="drive-apply-remote" class="button" type="button">套用 Drive 最新版（可復原）</button>
-                </div>
-              </div>
-              <ul id="drive-file-results" class="drive-file-results" hidden aria-label="Google Drive 逐檔寫入狀態"></ul>
-              <details id="drive-setup" class="drive-setup">
-                <summary>Google Drive 連線設定（OAuth 用戶端 ID）</summary>
-                <div class="drive-setup-body">
-                  <label for="drive-client-id">OAuth 網頁用戶端 ID</label>
-                  <input id="drive-client-id" type="text" placeholder="123456-xxxx.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
-                  <div class="drive-inline-actions">
-                    <button id="drive-save-client-id" class="button" type="button">儲存設定</button>
-                    <button id="drive-copy-origin" class="button" type="button">複製目前網址</button>
-                  </div>
-                  <p class="subtle">目前來源網址：<code id="drive-origin-text"></code></p>
-                  <p id="drive-setup-message" class="subtle" role="status" aria-live="polite">於 Google Cloud Console 建立「網頁應用程式」OAuth 用戶端 ID，並將上方網址加入「已授權的 JavaScript 來源」。此設定只存於本瀏覽器，不含密鑰。</p>
-                </div>
-              </details>
-              <details class="drive-fallback">
-                <summary>離線備援：匯出待覆蓋套件（JSON）</summary>
-                <div class="drive-fallback-body">
-                  <button id="prepare-drive" class="button" type="button">產生離線待覆蓋套件</button>
-                  <p id="drive-status" class="subtle" role="status" aria-live="polite"></p>
-                  <div id="drive-package" class="drive-package" hidden>
-                    <a id="drive-package-download" class="button" download>下載待覆蓋套件</a>
-                  </div>
-                </div>
-              </details>
-            </div>
+            <p class="subtle">保留 48×48 像素及透明背景。GIF 每格 0.1 秒，無限循環。</p>
             <button id="restore-source" class="text-button">還原這組原圖</button>
-            <p class="subtle save-location">草稿與已同步基準保存在目前瀏覽器；Google Drive 寫入驗證通過後，雲端原檔即更新。</p>
+            <p class="subtle save-location">草稿與記憶的資料夾位址保存在目前瀏覽器。</p>
           </section>
 
           <section class="panel review" aria-labelledby="review-title">
@@ -163,7 +128,6 @@
             <div id="message" class="message" role="status" aria-live="polite"></div>
             <details id="copy-fallback" hidden><summary>問題清單文字</summary><textarea id="issues-text" rows="8" readonly aria-label="問題清單，請選取複製"></textarea></details>
           </section>
-          <a class="folder-link" id="folder-link" target="_blank" rel="noopener">在 Google Drive 開啟動圖資料夾</a>
         </aside>
       </div>
     </div>
