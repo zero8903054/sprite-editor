@@ -63,5 +63,6 @@
   - 前置 ID／檔名／MIME／父資料夾白名單驗證、外部版本衝突檢查、逾時後遠端 MD5 核查、逐檔狀態與部分成功回報。
   - IndexedDB v2 `remoteBaselines` 同步基準與未存草稿保護（7／8／9 格重開即最新版、不丟未存草稿）。
   - 16 項 Node 單元與回歸測試、本機瀏覽器端到端驗證、GitHub Actions Pages 自動部署流程。
-- **待使用者完成（外部憑證）**：
-  - 於 Google Cloud Console 建立 OAuth 2.0「網頁應用程式」用戶端 ID，將 GitHub Pages 網域（與選填 `http://127.0.0.1:4173`）加入已授權 JavaScript 來源，填入網頁「Google Drive 連線設定」並實測一次真實 Drive 覆蓋。
+  - Google Cloud Console（專案 `galvanic-ripsaw-439603-f6`）已啟用 Google Drive API、設定外部測試模式（測試使用者 `zero8903054@gmail.com`）與網頁 OAuth 用戶端 ID，並寫入 `dist/config/drive-config.json`。
+- **待使用者完成**：
+  - 開啟 `https://zero8903054.github.io/sprite-editor/` 登入 `zero8903054@gmail.com` 並實測一次真實 Google Drive「動圖」原檔覆蓋與重開驗證。
